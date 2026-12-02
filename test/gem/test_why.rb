@@ -5,7 +5,7 @@ require "rubygems/commands/why_command"
 require "stringio"
 require "json"
 
-# rubocop:disable Metrics/ClassLength
+# rubocop:disable-next Metrics/ClassLength
 class TestWhyCommand < Minitest::Test
   def setup
     @command = Gem::Commands::WhyCommand.new
@@ -235,7 +235,7 @@ class TestWhyCommand < Minitest::Test
     assert data.key?("total_chains")
   end
 
-  # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
   def test_json_deep_mode_chain_structure
     setup_ui
     @command.handle_options ["--json", "rainbow"]
@@ -257,9 +257,8 @@ class TestWhyCommand < Minitest::Test
       end
     end
   end
-  # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
-  # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
   def test_json_direct_mode_returns_valid_json
     setup_ui
     @command.handle_options ["--json", "--direct", "rainbow"]
@@ -279,9 +278,8 @@ class TestWhyCommand < Minitest::Test
       assert dep.key?("requirement")
     end
   end
-  # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
-  # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
   def test_json_tree_mode_returns_valid_json
     setup_ui
     @command.handle_options ["--json", "--tree", "rainbow"]
@@ -301,7 +299,6 @@ class TestWhyCommand < Minitest::Test
       assert root.key?("tree")
     end
   end
-  # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
   def test_search_for_prism_finds_dependents
     setup_ui
@@ -325,7 +322,7 @@ class TestWhyCommand < Minitest::Test
     assert_includes @output.string, "Dependency chains leading to pp"
   end
 
-  # rubocop:disable Metrics/MethodLength
+  # rubocop:disable-next Metrics/MethodLength
   def test_deep_and_direct_modes_both_find_dependencies
     setup_ui
     @command.handle_options ["rainbow"]
@@ -347,7 +344,6 @@ class TestWhyCommand < Minitest::Test
     assert_includes deep_result, "rainbow"
     assert_includes direct_result, "rainbow"
   end
-  # rubocop:enable Metrics/MethodLength
 
   def test_tree_mode_includes_all_information_from_deep_mode
     setup_ui
@@ -378,4 +374,3 @@ class TestWhyCommand < Minitest::Test
     @ui = Gem::StreamUI.new(StringIO.new, @output, @output)
   end
 end
-# rubocop:enable Metrics/ClassLength
