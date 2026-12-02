@@ -45,11 +45,11 @@ module GemWhy
     # @param chains [Array<Array<Hash>>] the dependency chains
     # @return [void]
     def output_tree(gem_name, chains)
-      chains_by_root = chains.group_by { |chain| chain.first[:name] }
+      chains_by_root = chains.group_by { |chain| chain.first.values_at(:name, :version) }
       target = gem_name
       mode = "tree"
       roots = build_json_roots(chains_by_root)
-      total_roots = chains_by_root.keys.size
+      total_roots = roots.size
       output = { target:, mode:, roots:, total_roots: }
       say JSON.pretty_generate(output)
     end
@@ -57,10 +57,7 @@ module GemWhy
     private
 
     def build_json_roots(chains_by_root)
-      chains_by_root.map do |root_name, root_chains|
-        root_spec = Gem::Specification.find_by_name(root_name)
-        name = root_name
-        version = root_spec.version.to_s
+      chains_by_root.map do |(name, version), root_chains|
         tree = tree_builder.build_tree_structure(root_chains)
         { name:, version:, tree: }
       end
