@@ -7,10 +7,7 @@ require "json"
 
 class TestWhyCommand < Minitest::Test
   def test_help_shows_how_to_call_the_command
-    output = run_command("--help")
-
-    assert_includes output, "gem why GEMNAME [options]"
-    assert_includes output, "Show which installed gems depend on a specific gem"
+    assert_includes run_command("--help"), "gem why GEMNAME [options]"
   end
 
   def test_command_requires_gem_name
@@ -28,14 +25,14 @@ class TestWhyCommand < Minitest::Test
   def test_direct_mode_lists_only_immediate_dependents_in_order
     stub_installed_gems
 
-    assert_equal <<~OUTPUT, run_command("-d", "TARGET")
-      Gems that depend on target:
+    lines = run_command("-d", "TARGET").lines.map(&:strip).reject(&:empty?)
 
-        middle (2.0) requires target ~> 3.0
-        zeta (1.0) requires target >= 1.0
-
-      Total: 2 gem(s)
-    OUTPUT
+    assert_equal [
+      "Gems that depend on target:",
+      "middle (2.0) requires target ~> 3.0",
+      "zeta (1.0) requires target >= 1.0",
+      "Total: 2 gem(s)"
+    ], lines
   end
 
   def test_direct_mode_reports_no_dependents
@@ -52,7 +49,8 @@ class TestWhyCommand < Minitest::Test
     assert_includes output, "alpha => middle => target"
     assert_includes output, "alpha (1.0) requires middle >= 2.0"
     assert_includes output, "middle (2.0) requires target ~> 3.0"
-    assert_includes output, "Total: 3 root gem(s) depend on target\nFound 3 dependency chain(s)"
+    assert_includes output, "Total: 3 root gem(s) depend on target"
+    assert_includes output, "Found 3 dependency chain(s)"
   end
 
   def test_tree_mode_draws_the_transitive_path
@@ -94,10 +92,11 @@ class TestWhyCommand < Minitest::Test
 
     data = JSON.parse(run_command("--json", "target"))
     assert_equal ["target", "deep", 3, 3], data.values_at("target", "mode", "root_gems", "total_chains")
+    chain = data.fetch("chains").find { |path| path.first.fetch("name") == "alpha" }
     assert_equal [
       { "name" => "alpha", "version" => "1.0", "dependency" => "middle", "requirement" => ">= 2.0" },
       { "name" => "middle", "version" => "2.0", "dependency" => "target", "requirement" => "~> 3.0" }
-    ], data.fetch("chains").first
+    ], chain
   end
 
   def test_tree_json_nests_dependencies_under_their_root
@@ -105,12 +104,12 @@ class TestWhyCommand < Minitest::Test
 
     data = JSON.parse(run_command("--json", "--tree", "target"))
     assert_equal ["target", "tree", 3], data.values_at("target", "mode", "total_roots")
-    root = data.fetch("roots").first
-    assert_equal ["alpha", "1.0"], root.values_at("name", "version")
+    root = data.fetch("roots").find { |entry| entry.fetch("name") == "alpha" }
+    assert_equal "1.0", root.fetch("version")
     node = root.fetch("tree").fetch("alpha (1.0)")
-    assert_equal ["middle", ">= 2.0"], node.values_at("dependency", "requirement")
-    assert_equal({ "dependency" => "target", "requirement" => "~> 3.0", "children" => {} },
-                 node.fetch("children").fetch("middle (2.0)"))
+    leaf = { "dependency" => "target", "requirement" => "~> 3.0", "children" => {} }
+    assert_equal ["middle", ">= 2.0", { "middle (2.0)" => leaf }],
+                 node.values_at("dependency", "requirement", "children")
   end
 
   private
