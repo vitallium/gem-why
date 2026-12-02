@@ -14,15 +14,14 @@ module GemWhy
         return say "No gems depend on #{colorize(gem_name, :yellow)}" if chains.empty?
 
         say "Dependency chains leading to #{colorize(gem_name, :cyan)}:\n\n"
-        print_dependency_chains(chains, gem_name)
-        print_deep_summary(chains, gem_name)
+        chains_by_root = chains.group_by { |chain| chain.first[:name] }
+        print_dependency_chains(chains_by_root, gem_name)
+        print_deep_summary(chains_by_root.size, chains.size, gem_name)
       end
 
       private
 
-      def print_dependency_chains(chains, gem_name)
-        chains_by_root = chains.group_by { |chain| chain.first[:name] }
-
+      def print_dependency_chains(chains_by_root, gem_name)
         chains_by_root.each_value do |root_chains|
           root_chains.each do |chain|
             display_chain(chain, gem_name)
@@ -31,12 +30,9 @@ module GemWhy
         end
       end
 
-      def print_deep_summary(chains, gem_name)
-        chains_by_root = chains.group_by { |chain| chain.first[:name] }
-        root_gems = chains_by_root.keys
-
-        say "#{colorize("Total:", :green)} #{root_gems.size} root gem(s) depend on #{gem_name}"
-        say "Found #{chains.size} dependency chain(s)"
+      def print_deep_summary(root_count, chain_count, gem_name)
+        say "#{colorize("Total:", :green)} #{root_count} root gem(s) depend on #{gem_name}"
+        say "Found #{chain_count} dependency chain(s)"
         say "\n#{colorize("Tip:", :yellow)} Use --direct for direct dependencies only or --tree for a visual tree"
       end
 
