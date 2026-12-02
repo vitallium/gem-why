@@ -5,372 +5,131 @@ require "rubygems/commands/why_command"
 require "stringio"
 require "json"
 
-# rubocop:disable-next Metrics/ClassLength
 class TestWhyCommand < Minitest::Test
-  def setup
-    @command = Gem::Commands::WhyCommand.new
-  end
+  def test_help_shows_how_to_call_the_command
+    output = run_command("--help")
 
-  def test_command_has_correct_name
-    assert_equal "gem why", @command.program_name
-  end
-
-  def test_command_has_description
-    refute_empty @command.description
-    assert_includes @command.description.downcase, "depend"
-  end
-
-  def test_command_has_usage
-    assert_includes @command.usage, "GEMNAME"
+    assert_includes output, "gem why GEMNAME [options]"
+    assert_includes output, "Show which installed gems depend on a specific gem"
   end
 
   def test_command_requires_gem_name
-    error = assert_raises Gem::CommandLineError do
-      @command.execute
-    end
+    error = assert_raises(Gem::CommandLineError) { run_command }
 
-    assert_includes error.message.downcase, "specify"
+    assert_includes error.message, "Please specify a gem name"
   end
 
-  def test_command_accepts_tree_option
-    @command.handle_options ["--tree"]
-    assert @command.options[:tree]
+  def test_version_flag_shows_version_without_a_gem_name
+    assert_raises(Gem::SystemExitException) { run_command("--version") }
+
+    assert_equal "gem-why version #{GemWhy::VERSION}\n", @output.string
   end
 
-  def test_command_accepts_tree_short_option
-    @command.handle_options ["-t"]
-    assert @command.options[:tree]
+  def test_direct_mode_lists_only_immediate_dependents_in_order
+    stub_installed_gems
+
+    assert_equal <<~OUTPUT, run_command("-d", "TARGET")
+      Gems that depend on target:
+
+        middle (2.0) requires target ~> 3.0
+        zeta (1.0) requires target >= 1.0
+
+      Total: 2 gem(s)
+    OUTPUT
   end
 
-  def test_command_accepts_direct_option
-    @command.handle_options ["--direct"]
-    assert @command.options[:direct]
+  def test_direct_mode_reports_no_dependents
+    stub_installed_gems
+
+    assert_equal "No gems depend on unknown\n", run_command("--direct", "unknown")
   end
 
-  def test_command_accepts_direct_short_option
-    @command.handle_options ["-d"]
-    assert @command.options[:direct]
+  def test_default_mode_explains_a_transitive_dependency
+    stub_installed_gems
+
+    output = run_command("target")
+
+    assert_includes output, "alpha => middle => target"
+    assert_includes output, "alpha (1.0) requires middle >= 2.0"
+    assert_includes output, "middle (2.0) requires target ~> 3.0"
+    assert_includes output, "Total: 3 root gem(s) depend on target\nFound 3 dependency chain(s)"
   end
 
-  def test_no_color_option
-    @command.handle_options ["--no-color"]
-    assert @command.options[:no_color]
+  def test_tree_mode_draws_the_transitive_path
+    stub_installed_gems
+
+    assert_includes run_command("-t", "target"), <<~TREE
+      alpha (1.0)
+      └── middle >= 2.0
+          └── middle (2.0) requires target ~> 3.0
+              └── target ✓
+    TREE
   end
 
-  def test_json_option
-    @command.handle_options ["--json"]
-    assert @command.options[:json]
+  def test_no_color_disables_ansi_codes_on_a_terminal
+    previous_color_setting = Rainbow.enabled
+    Rainbow.enabled = true
+    stub_installed_gems
+
+    assert_includes run_command("-d", "target", tty: true), "\e["
+    refute_includes run_command("-d", "--no-color", "target", tty: true), "\e["
+  ensure
+    Rainbow.enabled = previous_color_setting
   end
 
-  def test_execute_with_direct_mode
-    setup_ui
-    @command.handle_options ["--direct", "minitest"]
+  def test_direct_json_lists_immediate_dependents
+    stub_installed_gems
 
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    # Should produce some output
-    refute_empty @output.string
+    assert_equal({
+                   "target" => "target", "mode" => "direct", "total" => 2,
+                   "dependents" => [
+                     { "name" => "middle", "version" => "2.0", "requirement" => "~> 3.0" },
+                     { "name" => "zeta", "version" => "1.0", "requirement" => ">= 1.0" }
+                   ]
+                 }, JSON.parse(run_command("--json", "--direct", "target")))
   end
 
-  def test_execute_with_tree_mode
-    setup_ui
-    @command.handle_options ["--tree", "minitest"]
+  def test_deep_json_reports_the_full_chain_and_counts
+    stub_installed_gems
 
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    # Should produce some output
-    refute_empty @output.string
+    data = JSON.parse(run_command("--json", "target"))
+    assert_equal ["target", "deep", 3, 3], data.values_at("target", "mode", "root_gems", "total_chains")
+    assert_equal [
+      { "name" => "alpha", "version" => "1.0", "dependency" => "middle", "requirement" => ">= 2.0" },
+      { "name" => "middle", "version" => "2.0", "dependency" => "target", "requirement" => "~> 3.0" }
+    ], data.fetch("chains").first
   end
 
-  def test_execute_with_deep_mode
-    setup_ui
-    @command.handle_options ["minitest"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    # Should produce some output
-    refute_empty @output.string
-  end
-
-  def test_execute_with_json_output
-    setup_ui
-    @command.handle_options ["--json", "--direct", "minitest"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    # Should produce JSON-parseable output
-    refute_empty @output.string
-  end
-
-  def test_normalizes_gem_name_to_lowercase
-    output_upper = execute_with_gem_name("MINITEST")
-    output_lower = execute_with_gem_name("minitest")
-
-    assert_equal output_lower, output_upper
-  end
-
-  def test_version_flag_shows_version
-    setup_ui
-    @command.handle_options ["--version"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      assert_raises Gem::SystemExitException do
-        @command.execute
-      end
-    end
-
-    assert_includes @output.string, GemWhy::VERSION
-  end
-
-  def execute_with_gem_name(gem_name)
-    @command = Gem::Commands::WhyCommand.new
-    setup_ui
-    @command.handle_options ["--direct", gem_name]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    @output.string
-  end
-
-  # ============================================================
-  # Integration tests - test actual behavior through public API
-  # ============================================================
-
-  def test_deep_mode_shows_dependency_chains
-    setup_ui
-    @command.handle_options ["rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "Dependency chains leading to"
-    assert_includes @output.string, "rainbow"
-    assert_includes @output.string, "Total:"
-    assert_includes @output.string, "dependency chain"
-  end
-
-  def test_deep_mode_shows_multiple_root_gems
-    setup_ui
-    @command.handle_options ["prism"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "root gem(s) depend on prism"
-  end
-
-  def test_direct_mode_shows_only_immediate_dependents
-    setup_ui
-    @command.handle_options ["--direct", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "Gems that depend on"
-    assert_includes @output.string, "rainbow"
-    assert_includes @output.string, "Total:"
-    refute_includes @output.string, "dependency chain"
-  end
-
-  def test_direct_mode_output_format
-    setup_ui
-    @command.handle_options ["--direct", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_match(/requires rainbow/, @output.string)
-  end
-
-  def test_tree_mode_shows_hierarchical_structure
-    setup_ui
-    @command.handle_options ["--tree", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "Dependency tree for"
-    assert_includes @output.string, "rainbow"
-    assert_includes @output.string, "Total:"
-  end
-
-  def test_tree_mode_includes_visual_indicators
-    setup_ui
-    @command.handle_options ["--tree", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_match(/[├└│]/, @output.string) || assert_match(/[+`-]/, @output.string)
-  end
-
-  def test_json_deep_mode_returns_valid_json
-    setup_ui
-    @command.handle_options ["--json", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    data = JSON.parse(@output.string)
-    assert_equal "deep", data["mode"]
-    assert data.key?("chains")
-    assert data.key?("root_gems")
-    assert data.key?("total_chains")
-  end
-
-  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
-  def test_json_deep_mode_chain_structure
-    setup_ui
-    @command.handle_options ["--json", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    data = JSON.parse(@output.string)
-    assert_kind_of Array, data["chains"]
-
-    data["chains"].each do |chain|
-      assert_kind_of Array, chain
-      chain.each do |node|
-        assert node.key?("name")
-        assert node.key?("version")
-        assert node.key?("dependency")
-        assert node.key?("requirement")
-      end
-    end
-  end
-
-  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
-  def test_json_direct_mode_returns_valid_json
-    setup_ui
-    @command.handle_options ["--json", "--direct", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    data = JSON.parse(@output.string)
-    assert_equal "direct", data["mode"]
-    assert data.key?("dependents")
-    assert data.key?("total")
-
-    data["dependents"].each do |dep|
-      assert dep.key?("name")
-      assert dep.key?("version")
-      assert dep.key?("requirement")
-    end
-  end
-
-  # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
-  def test_json_tree_mode_returns_valid_json
-    setup_ui
-    @command.handle_options ["--json", "--tree", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    data = JSON.parse(@output.string)
-    assert_equal "tree", data["mode"]
-    assert data.key?("roots")
-    assert data.key?("total_roots")
-
-    data["roots"].each do |root|
-      assert root.key?("name")
-      assert root.key?("version")
-      assert root.key?("tree")
-    end
-  end
-
-  def test_search_for_prism_finds_dependents
-    setup_ui
-    @command.handle_options ["prism"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "root gem(s) depend on prism"
-  end
-
-  def test_search_for_pp_finds_dependents
-    setup_ui
-    @command.handle_options ["pp"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "Dependency chains leading to pp"
-  end
-
-  # rubocop:disable-next Metrics/MethodLength
-  def test_deep_and_direct_modes_both_find_dependencies
-    setup_ui
-    @command.handle_options ["rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-    deep_result = @output.string
-
-    @command = Gem::Commands::WhyCommand.new
-    setup_ui
-    @command.handle_options ["--direct", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-    direct_result = @output.string
-
-    assert_includes deep_result, "rainbow"
-    assert_includes direct_result, "rainbow"
-  end
-
-  def test_tree_mode_includes_all_information_from_deep_mode
-    setup_ui
-    @command.handle_options ["--tree", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "rainbow"
-  end
-
-  def test_no_color_option_disables_colors
-    setup_ui
-    @command.handle_options ["--no-color", "rainbow"]
-
-    Gem::DefaultUserInteraction.use_ui(@ui) do
-      @command.execute
-    end
-
-    assert_includes @output.string, "rainbow"
+  def test_tree_json_nests_dependencies_under_their_root
+    stub_installed_gems
+
+    data = JSON.parse(run_command("--json", "--tree", "target"))
+    assert_equal ["target", "tree", 3], data.values_at("target", "mode", "total_roots")
+    root = data.fetch("roots").first
+    assert_equal ["alpha", "1.0"], root.values_at("name", "version")
+    node = root.fetch("tree").fetch("alpha (1.0)")
+    assert_equal ["middle", ">= 2.0"], node.values_at("dependency", "requirement")
+    assert_equal({ "dependency" => "target", "requirement" => "~> 3.0", "children" => {} },
+                 node.fetch("children").fetch("middle (2.0)"))
   end
 
   private
 
-  def setup_ui
+  def stub_installed_gems
+    alpha = Gem::Specification.new("alpha", "1.0") { |spec| spec.add_dependency("middle", ">= 2.0") }
+    middle = Gem::Specification.new("middle", "2.0") { |spec| spec.add_development_dependency("target", "~> 3.0") }
+    zeta = Gem::Specification.new("zeta", "1.0") { |spec| spec.add_dependency("TARGET", ">= 1.0") }
+    Gem::Specification.expects(:each).multiple_yields(zeta, middle, alpha).at_least(0)
+    [alpha, middle, zeta].each do |spec|
+      Gem::Specification.expects(:find_by_name).with(spec.name).returns(spec).at_least(0)
+    end
+  end
+
+  def run_command(*args, tty: false)
     @output = StringIO.new
-    @ui = Gem::StreamUI.new(StringIO.new, @output, @output)
+    @output.define_singleton_method(:tty?) { tty }
+    ui = Gem::StreamUI.new(StringIO.new, @output, @output)
+    Gem::DefaultUserInteraction.use_ui(ui) { Gem::Commands::WhyCommand.new.invoke(*args) }
+    @output.string
   end
 end
