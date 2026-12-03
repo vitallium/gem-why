@@ -5,34 +5,21 @@ module GemWhy
   class TreeBuilder
     # Builds a tree structure from dependency chains
     # @param chains [Array<Array<Hash>>] the dependency chains
-    # @return [Hash] hierarchical tree structure
+    # @return [Array<Hash>] hierarchical tree structure
     def build_tree_structure(chains)
       tree = {}
 
       chains.each do |chain|
-        add_chain_to_tree(tree, chain)
+        chain.reduce(tree) { |level, edge| level[edge] ||= {} }
       end
 
-      tree
+      tree_nodes(tree)
     end
 
     private
 
-    def add_chain_to_tree(tree, chain)
-      current_level = tree
-
-      chain.each do |node|
-        key = "#{node[:name]} (#{node[:version]})"
-        current_level[key] ||= create_tree_node(node)
-        current_level = current_level[key][:children]
-      end
-    end
-
-    def create_tree_node(node)
-      dependency = node[:dependency]
-      requirement = node[:requirement]
-      children = {}
-      { dependency:, requirement:, children: }
+    def tree_nodes(tree)
+      tree.map { |edge, children| edge.merge(children: tree_nodes(children)) }
     end
   end
 end

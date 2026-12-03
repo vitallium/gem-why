@@ -26,7 +26,7 @@ module GemWhy
       normalized_target = target_gem_name.downcase
 
       Gem::Specification.each do |spec|
-        paths = find_paths_to_target(spec.name, normalized_target, [])
+        paths = find_paths_to_target(spec, normalized_target, [])
         chains.concat(paths)
       end
 
@@ -36,20 +36,15 @@ module GemWhy
     private
 
     # Recursively finds all paths from current gem to target gem
-    # @param current_gem [String] the current gem being explored
+    # @param spec [Gem::Specification] the installed gem being explored
     # @param target_gem [String] the gem we're searching for
     # @param path [Array<Hash>] the current dependency path
-    # @param visited [Set<String>] set of already visited gems (prevents cycles)
+    # @param visited [Set<String>] installed spec identities on this path
     # @return [Array<Array<Hash>>] array of paths to the target
-    def find_paths_to_target(current_gem, target_gem, path, visited = Set.new)
-      return [] if visited.include?(current_gem)
+    def find_paths_to_target(spec, target_gem, path, visited = Set.new)
+      return [] if visited.include?(spec.full_name)
 
-      visited = visited.dup
-      visited.add(current_gem)
-      spec = load_gem_spec(current_gem)
-      return [] unless spec
-
-      collect_dependency_paths(spec, target_gem, path, visited)
+      collect_dependency_paths(spec, target_gem, path, visited.dup.add(spec.full_name))
     end
 
     def collect_dependency_paths(spec, target_gem, path, visited)
@@ -64,18 +59,18 @@ module GemWhy
     end
 
     def process_dependency(dep, target_gem, path, new_node, visited)
-      if dep.name.downcase == target_gem
-        [path + [new_node]]
-      else
-        find_paths_to_target(dep.name, target_gem, path + [new_node], visited)
-      end
+      return [path + [new_node]] if dep.name.downcase == target_gem
+
+      spec = load_gem_spec(dep)
+      spec ? find_paths_to_target(spec, target_gem, path + [new_node], visited) : []
     end
 
-    def load_gem_spec(gem_name)
-      @spec_cache.fetch(gem_name) do
-        @spec_cache[gem_name] = Gem::Specification.find_by_name(gem_name)
+    def load_gem_spec(dep)
+      key = [dep.name, dep.requirement.to_s]
+      @spec_cache.fetch(key) do
+        @spec_cache[key] = Gem::Specification.find_by_name(dep.name, dep.requirement)
       rescue Gem::MissingSpecError
-        @spec_cache[gem_name] = nil
+        @spec_cache[key] = nil
       end
     end
 

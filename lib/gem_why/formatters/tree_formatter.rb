@@ -21,23 +21,17 @@ module GemWhy
         return say "No gems depend on #{colorize(gem_name, :yellow)}" if chains.empty?
 
         say "Dependency tree for #{colorize(gem_name, :cyan)}:\n\n"
-        print_dependency_tree(chains, gem_name)
-        print_tree_summary(chains, gem_name)
+        chains_by_root = chains.group_by { |chain| chain.first.values_at(:name, :version) }
+        chains_by_root.each do |(name, version), root_chains|
+          print_root_tree(name, version, root_chains, gem_name)
+        end
+        say "#{colorize("Total:", :green)} #{chains_by_root.size} root gem(s) depend on #{gem_name}"
       end
 
       private
 
-      def print_dependency_tree(chains, gem_name)
-        chains_by_root = chains.group_by { |chain| chain.first[:name] }
-
-        chains_by_root.each do |root_name, root_chains|
-          print_root_tree(root_name, root_chains, gem_name)
-        end
-      end
-
-      def print_root_tree(root_name, root_chains, gem_name)
-        root_spec = Gem::Specification.find_by_name(root_name)
-        say "#{colorize(root_name, :blue)} (#{root_spec.version})"
+      def print_root_tree(name, version, root_chains, gem_name)
+        say "#{colorize(name, :blue)} (#{version})"
 
         tree = tree_builder.build_tree_structure(root_chains)
         display_tree_node(tree, "", gem_name)
@@ -45,34 +39,21 @@ module GemWhy
         say ""
       end
 
-      def print_tree_summary(chains, gem_name)
-        chains_by_root = chains.group_by { |chain| chain.first[:name] }
-        root_gems = chains_by_root.keys
-        say "#{colorize("Total:", :green)} #{root_gems.size} root gem(s) depend on #{gem_name}"
-      end
-
       def display_tree_node(tree, prefix, target_gem, depth = 0)
         return if tree.empty?
 
-        tree.each_with_index do |(key, value), index|
+        tree.each_with_index do |node, index|
           is_last = index == tree.size - 1
-          display_node_line(key, value, prefix, is_last, depth)
-          display_children_or_target(value, prefix, is_last, target_gem, depth)
+          display_node_line(node, prefix, is_last, depth)
+          display_children_or_target(node, prefix, is_last, target_gem, depth)
         end
       end
 
-      def display_node_line(key, value, prefix, is_last, depth)
+      def display_node_line(node, prefix, is_last, depth)
         connector = is_last ? "└──" : "├──"
-        line = build_node_line(key, value, depth)
-        say "#{prefix}#{connector} #{line}"
-      end
-
-      def build_node_line(key, value, depth)
-        if depth.zero?
-          "#{value[:dependency]} #{value[:requirement]}"
-        else
-          "#{key} requires #{value[:dependency]} #{value[:requirement]}"
-        end
+        dependency = "#{node[:dependency]} #{node[:requirement]}"
+        source = "#{node[:name]} (#{node[:version]}) requires " unless depth.zero?
+        say "#{prefix}#{connector} #{source}#{dependency}"
       end
 
       def display_children_or_target(value, prefix, is_last, target_gem, depth)
