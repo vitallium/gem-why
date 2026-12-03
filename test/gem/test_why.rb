@@ -17,7 +17,6 @@ module WhyCommandTestSupport
 
   def stub_specs(*specs)
     Gem::Specification.expects(:each).multiple_yields(*specs).at_least(0)
-    specs.each { |spec| Gem::Specification.expects(:find_by_name).with(spec.name).returns(spec).at_least(0) }
     middle = specs.find { |spec| spec.name == "middle" }
     Gem::Specification.expects(:find_by_name).with("middle", Gem::Requirement.new(">= 2.0")).returns(middle).at_least(0)
   end
@@ -200,7 +199,6 @@ class TestWhyTree < Minitest::Test
     older = Gem::Specification.new("alpha", "1.0") { |spec| spec.add_dependency("target", ">= 1.0") }
     newer = Gem::Specification.new("alpha", "2.0") { |spec| spec.add_dependency("target", "~> 2.0") }
     Gem::Specification.expects(:each).multiple_yields(newer, older).at_least(0)
-    Gem::Specification.expects(:find_by_name).with("alpha").returns(newer).at_least(0)
   end
 
   def root_requirements(data)

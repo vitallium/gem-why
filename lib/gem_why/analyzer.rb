@@ -66,9 +66,9 @@ module GemWhy
     end
 
     def load_gem_spec(dep)
-      key = [dep.name, dep.requirement]
+      key = [dep.name, dep.requirement.to_s]
       @spec_cache.fetch(key) do
-        @spec_cache[key] = Gem::Specification.find_by_name(*key)
+        @spec_cache[key] = Gem::Specification.find_by_name(dep.name, dep.requirement)
       rescue Gem::MissingSpecError
         @spec_cache[key] = nil
       end

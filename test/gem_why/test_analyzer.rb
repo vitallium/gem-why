@@ -39,7 +39,23 @@ class TestAnalyzer < Minitest::Test
     assert_empty root_paths(analyzer, "unwanted")
   end
 
+  def test_chain_search_caches_spec_lookups_by_requirement_value
+    stub_shared_middle_requirement
+    chains = GemWhy::Analyzer.new.find_dependency_chains("target")
+    roots = chains.map { |chain| chain.first[:name] }
+
+    assert_equal %w[first middle second], roots
+  end
+
   private
+
+  def stub_shared_middle_requirement
+    first = Gem::Specification.new("first", "1.0") { |spec| spec.add_dependency("middle", ">= 1.0") }
+    second = Gem::Specification.new("second", "1.0") { |spec| spec.add_dependency("middle", ">= 1.0") }
+    middle = Gem::Specification.new("middle", "1.0") { |spec| spec.add_dependency("target") }
+    stub_roots(first, second, middle)
+    Gem::Specification.expects(:find_by_name).with("middle", Gem::Requirement.new(">= 1.0")).returns(middle).once
+  end
 
   def root_paths(analyzer, target)
     analyzer.find_dependency_chains(target).select { |chain| chain.first[:name] == "root" }
@@ -55,16 +71,11 @@ class TestAnalyzer < Minitest::Test
   end
 
   def stub_missing_spec(name)
-    [[], [Gem::Requirement.default]].each do |requirements|
-      Gem::Specification.expects(:find_by_name).with(name, *requirements).at_least(0)
-                        .raises(Gem::MissingSpecError.new(name, nil))
-    end
+    Gem::Specification.expects(:find_by_name).with(name, Gem::Requirement.default).at_least(0)
+                      .raises(Gem::MissingSpecError.new(name, nil))
   end
 
   def stub_roots(*roots)
     Gem::Specification.expects(:each).multiple_yields(*roots).at_least(0)
-    roots.uniq(&:name).each do |spec|
-      Gem::Specification.expects(:find_by_name).with(spec.name).returns(spec).at_least(0)
-    end
   end
 end
